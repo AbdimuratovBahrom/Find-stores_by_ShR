@@ -17,6 +17,69 @@ function transliterate(text) {
 
 let data = [];
 let dataLoadError = false;
+
+// ── Источник данных: приложение abusaxiy ───────────────────────────────
+// Данные берутся из const DATA в abusaxiy/js/script.js, чтобы правки в
+// abusaxiy сразу появлялись здесь. Если загрузить не удалось — используется
+// локальная резервная копия data.json.
+const ABUSAXIY_SCRIPT_URL = 'https://abdimuratovbahrom.github.io/abusaxiy/js/script.js';
+
+function cleanText(s) {
+  return String(s ?? '').replace(/\s+/g, ' ').trim();
+}
+
+// Приводит записи к виду [{path, shops}]: убирает лишние пробелы и пустые
+// названия, объединяет записи с одинаковым путём, удаляет повторы магазинов.
+function normalizeEntries(entries) {
+  const byPath = new Map();
+  for (const entry of entries) {
+    if (!entry || typeof entry.path !== 'string' || !Array.isArray(entry.shops)) continue;
+    const path = cleanText(entry.path);
+    if (!path) continue;
+    if (!byPath.has(path)) byPath.set(path, []);
+    const shops = byPath.get(path);
+    for (const shop of entry.shops) {
+      const s = cleanText(shop);
+      if (s && !shops.includes(s)) shops.push(s);
+    }
+  }
+  return [...byPath].map(([path, shops]) => ({ path, shops }));
+}
+
+// Достаёт объект DATA из текста abusaxiy/js/script.js
+function parseAbusaxiyData(source) {
+  const match = source.match(/const\s+DATA\s*=\s*(\{[\s\S]*?\n\});/);
+  if (!match) throw new Error('DATA not found in abusaxiy script');
+  const DATA = new Function('"use strict"; return (' + match[1] + ');')();
+  const entries = [];
+  for (const section of Object.values(DATA)) {
+    if (section && Array.isArray(section.paths)) entries.push(...section.paths);
+  }
+  return normalizeEntries(entries);
+}
+
+async function loadAbusaxiyData() {
+  const res = await fetch(ABUSAXIY_SCRIPT_URL, { cache: 'no-cache' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const entries = parseAbusaxiyData(await res.text());
+  if (entries.length === 0) throw new Error('abusaxiy DATA is empty');
+  return entries;
+}
+
+async function loadLocalData() {
+  const res = await fetch('data.json', { cache: 'no-cache' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return normalizeEntries(await res.json());
+}
+
+async function loadData() {
+  try {
+    return await loadAbusaxiyData();
+  } catch (e) {
+    console.warn('Не удалось загрузить данные abusaxiy, используется data.json:', e);
+    return await loadLocalData();
+  }
+}
 let currentLang = localStorage.getItem('shr_lang') || 'ru';
 let t = translations[currentLang];
 
@@ -137,8 +200,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   try {
-    const res = await fetch('data.json');
-    data = await res.json();
+    data = await loadData();
   } catch (e) {
     dataLoadError = true;
     document.getElementById('resultsContainer').innerHTML = `<p style="color:red; text-align:center;">${t.error}</p>`;
