@@ -274,6 +274,31 @@ function searchForms(str) {
 }
 
 function matchesExact(forms, q) { return forms.includes(q); }
+
+// Варианты названия узла для точного поиска:
+//  «АВР(ЩР5)»  → ещё «ЩР5» (то, что в скобках, и части через «/»);
+//  «ШО-5g», «ШО-5(1)», «ШО-5(2)» → ещё «ШО-5» (без g и без (1)/(2)).
+// Поэтому «ЩР-5» находит и АВР(ЩР5), а «ШО-5» — и ШО-5g, ШО-5(1), ШО-5(2),
+// но не ЩР15 и не ШО-50.
+function nodeKeys(node) {
+  const pieces = new Set([node]);
+  for (const m of node.matchAll(/\(([^()]*)\)/g)) pieces.add(m[1]);
+  for (const p of [...pieces]) for (const part of p.split('/')) pieces.add(part);
+  const keys = new Set();
+  for (const raw of pieces) {
+    const p = raw.trim();
+    if (!p) continue;
+    const variants = [p];
+    const noNum = p.replace(/\s*\(\d+\)$/, '');
+    if (noNum !== p) variants.push(noNum);
+    for (const v of [...variants]) {
+      const noG = v.replace(/(\d)g$/i, '$1');
+      if (noG !== v) variants.push(noG);
+    }
+    for (const v of variants) for (const f of searchForms(v)) if (f) keys.add(f);
+  }
+  return [...keys];
+}
 function matchesPart(forms, q) { return forms.some(f => f.includes(q)); }
 
 function escapeHTML(str) {
@@ -305,7 +330,7 @@ function findResults(rawQuery) {
 
   const prepared = data.map(item => ({
     item,
-    nodeForms: item.path.split('>').map(p => p.trim()).filter(Boolean).map(searchForms),
+    nodeForms: item.path.split('>').map(p => p.trim()).filter(Boolean).map(nodeKeys),
     shopForms: item.shops.map(searchForms)
   }));
 
@@ -322,8 +347,8 @@ function findResults(rawQuery) {
   return { mode: 'none', items: [], qs };
 }
 
-function isHit(text, res) {
-  const forms = searchForms(text);
+function isHit(text, res, isNode) {
+  const forms = isNode && res.mode === 'exact' ? nodeKeys(text) : searchForms(text);
   return res.qs.some(q => res.mode === 'exact' ? matchesExact(forms, q) : matchesPart(forms, q));
 }
 
@@ -424,7 +449,7 @@ function renderResults() {
     for (const it of items) {
       const parts = it.path.split('>').map(p => p.trim()).filter(Boolean);
       const pathHtml = parts.map(part => {
-        const cls = 'path-step chip-' + getChipType(part) + (isHit(part, res) ? ' highlight' : '');
+        const cls = 'path-step chip-' + getChipType(part) + (isHit(part, res, true) ? ' highlight' : '');
         return `<span class="${cls}">${escapeHTML(displayText(part))}</span>`;
       }).join('<span class="arrow">➤</span>');
       const shopsHtml = it.shops.map(shop =>
