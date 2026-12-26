@@ -10,7 +10,17 @@ const translations = {
     searching: 'Поиск...',
     no_results: 'Ничего не найдено 😕',
     error: 'Ошибка загрузки данных.',
-    stores_label: 'МАГАЗИНЫ'
+    stores_label: 'МАГАЗИНЫ',
+    sum_lines: 'линий',
+    shop_found: 'Магазин {q} найден',
+    sum_sho: 'ШО',
+    sum_shops: 'магазинов',
+    part_note: 'Точного совпадения нет — показаны похожие результаты.',
+    pdf_btn: 'Скачать PDF / Печать',
+    all_blocks: 'Все',
+    popup_blocked: 'Разрешите всплывающие окна для этого сайта, чтобы сохранить PDF.',
+    offline_note: 'Нет интернета — показаны сохранённые данные',
+    blocks: { '1-блок': '1-блок', '2-блок': '2-блок', '3-блок': '3-блок', 'Гипермаркет': 'Гипермаркет', 'Специфические объекты': 'Специфические объекты', 'Другое': 'Другое' }
   },
   uz_cyrl: {
     title: 'Электр таъминоти схемасини қидириш',
@@ -22,7 +32,17 @@ const translations = {
     searching: 'Қидирув...',
     no_results: 'Ҳеч нарса топилмади 😕',
     error: 'Маълумот юклашда хато.',
-    stores_label: 'ДЎКОНЛАР'
+    stores_label: 'ДЎКОНЛАР',
+    sum_lines: 'линия',
+    shop_found: '{q} дўкон топилди',
+    sum_sho: 'ШО',
+    sum_shops: 'дўкон',
+    part_note: 'Аниқ мослик йўқ — ўхшаш натижалар кўрсатилди.',
+    pdf_btn: 'PDF юклаш / Чоп этиш',
+    all_blocks: 'Ҳаммаси',
+    popup_blocked: 'PDF сақлаш учун ушбу сайтга қалқиб чиқувчи ойналарга рухсат беринг.',
+    offline_note: 'Интернет йўқ — сақланган маълумотлар кўрсатилди',
+    blocks: { '1-блок': '1-блок', '2-блок': '2-блок', '3-блок': '3-блок', 'Гипермаркет': 'Гипермаркет', 'Специфические объекты': 'Махсус объектлар', 'Другое': 'Бошқа' }
   },
   uz_latn: {
     title: "Elektr ta'minoti sxemasini qidirish",
@@ -34,6 +54,16 @@ const translations = {
     searching: 'Qidiruv...',
     no_results: "Hech narsa topilmadi 😕",
     error: "Ma'lumot yuklashda xato.",
-    stores_label: "DO'KONLAR"
+    stores_label: "DO'KONLAR",
+    sum_lines: 'liniya',
+    shop_found: "{q} do'kon topildi",
+    sum_sho: 'ShO',
+    sum_shops: "do'kon",
+    part_note: "Aniq moslik yo'q — o'xshash natijalar ko'rsatildi.",
+    pdf_btn: 'PDF yuklash / Chop etish',
+    all_blocks: 'Hammasi',
+    popup_blocked: "PDF saqlash uchun ushbu saytga qalqib chiquvchi oynalarga ruxsat bering.",
+    offline_note: "Internet yo'q — saqlangan ma'lumotlar ko'rsatildi",
+    blocks: { '1-блок': '1-blok', '2-блок': '2-blok', '3-блок': '3-blok', 'Гипермаркет': 'Gipermarket', 'Специфические объекты': 'Maxsus obyektlar', 'Другое': 'Boshqa' }
   }
 };

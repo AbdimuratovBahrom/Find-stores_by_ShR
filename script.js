@@ -28,22 +28,31 @@ function cleanText(s) {
   return String(s ?? '').replace(/\s+/g, ' ').trim();
 }
 
-// Приводит записи к виду [{path, shops}]: убирает лишние пробелы и пустые
-// названия, объединяет записи с одинаковым путём, удаляет повторы магазинов.
+// Определяет блок по пути (для резервной копии data.json, где блока нет)
+function blockFromPath(path) {
+  const m = path.match(/([123])-блок/);
+  if (m) return m[1] + '-блок';
+  return 'Другое';
+}
+
+// Приводит записи к виду [{block, path, shops}]: убирает лишние пробелы и
+// пустые названия, объединяет записи с одинаковым путём, удаляет повторы.
 function normalizeEntries(entries) {
-  const byPath = new Map();
+  const byKey = new Map();
   for (const entry of entries) {
     if (!entry || typeof entry.path !== 'string' || !Array.isArray(entry.shops)) continue;
     const path = cleanText(entry.path);
     if (!path) continue;
-    if (!byPath.has(path)) byPath.set(path, []);
-    const shops = byPath.get(path);
+    const block = entry.block || blockFromPath(path);
+    const key = block + '|' + path;
+    if (!byKey.has(key)) byKey.set(key, { block, path, shops: [] });
+    const shops = byKey.get(key).shops;
     for (const shop of entry.shops) {
       const s = cleanText(shop);
       if (s && !shops.includes(s)) shops.push(s);
     }
   }
-  return [...byPath].map(([path, shops]) => ({ path, shops }));
+  return [...byKey.values()];
 }
 
 // Достаёт объект DATA из текста abusaxiy/js/script.js
@@ -52,8 +61,10 @@ function parseAbusaxiyData(source) {
   if (!match) throw new Error('DATA not found in abusaxiy script');
   const DATA = new Function('"use strict"; return (' + match[1] + ');')();
   const entries = [];
-  for (const section of Object.values(DATA)) {
-    if (section && Array.isArray(section.paths)) entries.push(...section.paths);
+  for (const [block, section] of Object.entries(DATA)) {
+    if (section && Array.isArray(section.paths)) {
+      for (const p of section.paths) entries.push({ ...p, block });
+    }
   }
   return normalizeEntries(entries);
 }
@@ -231,7 +242,7 @@ function changeLanguage(lang) {
   });
   applyTranslations();
   updateQuickButtons();
-  performSearch();
+  if (lastSearch) renderResults(); else performSearch();
 }
 
 function addPrefix(text) {
@@ -247,6 +258,106 @@ function clearSearch() {
   document.getElementById('resultsContainer').innerHTML = '';
 }
 
+// ── Поиск ───────────────────────────────────────────────────────────────
+// Если запрос полностью совпадает с узлом пути (ЩР17, ШО-5, Ряд 10) или с
+// номером магазина (25), показываются только точные совпадения: ЩР1 не
+// находит ЩР10–ЩР19, ШО-5 не находит ШО-5g, 25 не находит 125.
+// Если точных совпадений нет — поиск по части текста, как раньше.
+
+const BLOCK_ORDER = ['1-блок', '2-блок', '3-блок', 'Гипермаркет', 'Специфические объекты', 'Другое'];
+let lastSearch = null;        // { query, groups, mode }
+let activeBlockFilter = 'all';
+
+// Обе формы текста: кириллица и латиница (пользователь может писать как угодно)
+function searchForms(str) {
+  return [normalizeForSearch(str), normalizeForSearch(transliterate(str))];
+}
+
+function matchesExact(forms, q) { return forms.includes(q); }
+function matchesPart(forms, q) { return forms.some(f => f.includes(q)); }
+
+function escapeHTML(str) {
+  return String(str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function displayText(str) {
+  return currentLang === 'uz_latn' ? transliterate(str) : str;
+}
+
+function blockLabel(block) {
+  return (t.blocks && t.blocks[block]) || displayText(block);
+}
+
+// Последний узел «ШО-…» в пути, иначе последний узел
+function shoOf(path) {
+  const parts = path.split('>').map(p => p.trim()).filter(Boolean);
+  const sho = [...parts].reverse().find(p => /^ШО-/i.test(p));
+  return sho || parts[parts.length - 1] || '';
+}
+
+function findResults(rawQuery) {
+  const q1 = normalizeForSearch(rawQuery);
+  const q2 = normalizeForSearch(transliterate(rawQuery));
+  const qs = [...new Set([q1, q2])].filter(Boolean);
+  if (qs.length === 0) return { mode: 'none', items: [] };
+
+  const prepared = data.map(item => ({
+    item,
+    nodeForms: item.path.split('>').map(p => p.trim()).filter(Boolean).map(searchForms),
+    shopForms: item.shops.map(searchForms)
+  }));
+
+  for (const [mode, fn] of [['exact', matchesExact], ['part', matchesPart]]) {
+    let nodeHit = false;
+    const items = prepared.filter(p => {
+      const byNode = qs.some(q => p.nodeForms.some(f => fn(f, q)));
+      const byShop = qs.some(q => p.shopForms.some(f => fn(f, q)));
+      if (byNode) nodeHit = true;
+      return byNode || byShop;
+    });
+    if (items.length) return { mode, items: items.map(p => p.item), qs, shopOnly: !nodeHit };
+  }
+  return { mode: 'none', items: [], qs };
+}
+
+function isHit(text, res) {
+  const forms = searchForms(text);
+  return res.qs.some(q => res.mode === 'exact' ? matchesExact(forms, q) : matchesPart(forms, q));
+}
+
+function groupByBlock(items) {
+  const map = new Map();
+  for (const it of items) {
+    if (!map.has(it.block)) map.set(it.block, []);
+    map.get(it.block).push(it);
+  }
+  const order = b => { const i = BLOCK_ORDER.indexOf(b); return i < 0 ? 99 : i; };
+  return [...map.entries()].sort((a, b) => order(a[0]) - order(b[0]));
+}
+
+// Ряд из пути («Ряд 10», «Ряд E»); в разных рядах одинаковые номера — разные магазины
+function rowOf(path) {
+  const m = path.match(/Ряд\s*([^>]+)/i);
+  return m ? m[1].trim() : '';
+}
+
+function countStats(groups) {
+  let lines = 0;
+  const shos = new Set();
+  const shops = new Set();
+  for (const [block, items] of groups) {
+    for (const it of items) {
+      lines++;
+      const row = rowOf(it.path);
+      shos.add(block + '|' + row + '|' + shoOf(it.path));
+      for (const s of it.shops) shops.add(block + '|' + row + '|' + s);
+    }
+  }
+  return { lines, sho: shos.size, shops: shops.size };
+}
+
 function performSearch() {
   const rawQuery = document.getElementById('searchInput').value.trim();
   const container = document.getElementById('resultsContainer');
@@ -258,66 +369,113 @@ function performSearch() {
 
   if (!rawQuery) {
     container.innerHTML = '';
+    lastSearch = null;
     return;
   }
 
-  const userNorm = normalizeForSearch(rawQuery);
-
-  const results = data.filter(item => {
-    let pathNorm = normalizeForSearch(item.path);
-    let shopsNorm = item.shops.map(s => normalizeForSearch(s));
-
-    if (currentLang === 'uz_latn') {
-      pathNorm = normalizeForSearch(transliterate(item.path));
-      shopsNorm = item.shops.map(s => normalizeForSearch(transliterate(s)));
-    }
-
-    return pathNorm.includes(userNorm) ||
-           shopsNorm.some(s => s.includes(userNorm));
-  });
-
-  container.innerHTML = '';
-
-  if (results.length === 0) {
+  const res = findResults(rawQuery);
+  if (res.items.length === 0) {
     container.innerHTML = `<div class="ds-empty"><span class="ds-empty-icon">🙈</span>${t.no_results}</div>`;
+    lastSearch = null;
     addRecentSearch(rawQuery);
     return;
   }
 
-  results.forEach(item => {
-    const card = document.createElement('div');
-    card.className = 'result-card';
-
-    // Путь — отображаем в нужном алфавите, но тип чипа определяем по исходному (кириллица)
-    const displayPath = (currentLang === 'uz_latn') ? transliterate(item.path) : item.path;
-    const pathParts = displayPath.split('>').map(p => p.trim());
-    const originalParts = item.path.split('>').map(p => p.trim());
-    let pathHtml = '';
-
-    pathParts.forEach((part, index) => {
-      const normPart = normalizeForSearch(part);
-      const isMatch = normPart.includes(userNorm);
-      const chipType = getChipType(originalParts[index]);
-      const className = 'path-step chip-' + chipType + (isMatch ? ' highlight' : '');
-      pathHtml += `<span class="${className}">${part}</span>`;
-      if (index < pathParts.length - 1) pathHtml += '<span class="arrow">➤</span>';
-    });
-
-    // Магазины
-    let shopsHtml = `<div class="shops-list"><small>${t.stores_label}:</small><br>`;
-    const displayShops = (currentLang === 'uz_latn') ? item.shops.map(s => transliterate(s)) : item.shops;
-
-    displayShops.forEach(shop => {
-      const normShop = normalizeForSearch(shop);
-      const isMatch = normShop.includes(userNorm);
-      const shopClass = isMatch ? 'shop-badge highlight' : 'shop-badge';
-      shopsHtml += `<span class="${shopClass}">${shop}</span> `;
-    });
-    shopsHtml += '</div>';
-
-    card.innerHTML = `<div class="path-display">${pathHtml}</div>${shopsHtml}`;
-    container.appendChild(card);
-  });
-
+  activeBlockFilter = 'all';
+  lastSearch = { query: rawQuery, res, groups: groupByBlock(res.items) };
+  renderResults();
   addRecentSearch(rawQuery);
+}
+
+function visibleGroups() {
+  if (!lastSearch) return [];
+  return lastSearch.groups.filter(([b]) => activeBlockFilter === 'all' || b === activeBlockFilter);
+}
+
+function renderResults() {
+  const container = document.getElementById('resultsContainer');
+  if (!lastSearch) { container.innerHTML = ''; return; }
+  const { query, res, groups } = lastSearch;
+  const shown = visibleGroups();
+  const st = countStats(shown);
+
+  let html = `<div class="summary-card">
+    <div class="summary-main">${res.shopOnly
+      ? `${t.shop_found.replace('{q}', `<b>${escapeHTML(query)}</b>`)}: ${st.lines} ${t.sum_lines}`
+      : `<b>${escapeHTML(query)}</b>: ${st.lines} ${t.sum_lines} · ${st.sho} ${t.sum_sho} · ${st.shops} ${t.sum_shops}`}</div>
+    ${res.mode === 'part' ? `<div class="summary-note">${t.part_note}</div>` : ''}
+    <div class="summary-actions">
+      <button type="button" class="ds-btn pdf-btn" id="pdfBtn">🖨 ${t.pdf_btn}</button>
+    </div>`;
+
+  if (groups.length > 1) {
+    html += `<div class="block-filter">`;
+    html += `<button type="button" class="block-chip${activeBlockFilter === 'all' ? ' active' : ''}" data-block="all">${t.all_blocks}</button>`;
+    for (const [block, items] of groups) {
+      html += `<button type="button" class="block-chip${activeBlockFilter === block ? ' active' : ''}" data-block="${escapeHTML(block)}">${escapeHTML(blockLabel(block))} (${items.length})</button>`;
+    }
+    html += `</div>`;
+  }
+  html += `</div>`;
+
+  for (const [block, items] of shown) {
+    const bs = countStats([[block, items]]);
+    html += `<h2 class="block-head">${escapeHTML(blockLabel(block))} <span class="block-count">${bs.lines} ${t.sum_lines} · ${bs.shops} ${t.sum_shops}</span></h2>`;
+    for (const it of items) {
+      const parts = it.path.split('>').map(p => p.trim()).filter(Boolean);
+      const pathHtml = parts.map(part => {
+        const cls = 'path-step chip-' + getChipType(part) + (isHit(part, res) ? ' highlight' : '');
+        return `<span class="${cls}">${escapeHTML(displayText(part))}</span>`;
+      }).join('<span class="arrow">➤</span>');
+      const shopsHtml = it.shops.map(shop =>
+        `<span class="shop-badge${isHit(shop, res) ? ' highlight' : ''}">${escapeHTML(displayText(shop))}</span>`
+      ).join(' ');
+      html += `<div class="result-card">
+        <div class="path-display">${pathHtml}</div>
+        <div class="shops-list"><small>${t.stores_label} (${it.shops.length}):</small><br>${shopsHtml}</div>
+      </div>`;
+    }
+  }
+
+  container.innerHTML = html;
+  container.querySelectorAll('.block-chip').forEach(btn => {
+    btn.addEventListener('click', () => { activeBlockFilter = btn.dataset.block; renderResults(); });
+  });
+  document.getElementById('pdfBtn').addEventListener('click', printResults);
+}
+
+// ── PDF / печать: чёрно-белый лист в стиле листов ШО ─────────────────────
+function printResults() {
+  if (!lastSearch) return;
+  const shown = visibleGroups();
+  const st = countStats(shown);
+  const today = new Date().toLocaleDateString('ru-RU');
+  let body = `<h1>${escapeHTML(lastSearch.query)}</h1>
+    <div class="sub">${st.lines} ${t.sum_lines} · ${st.sho} ${t.sum_sho} · ${st.shops} ${t.sum_shops} · ${today}</div>`;
+  for (const [block, items] of shown) {
+    body += `<h2 class="bh">${escapeHTML(blockLabel(block))}</h2>`;
+    for (const it of items) {
+      const nodes = it.path.split('>').map(p => p.trim()).filter(Boolean);
+      body += `<div class="line"><div class="path">${nodes.map((n, i) =>
+        `<span class="n${i === nodes.length - 1 ? ' last' : ''}">${escapeHTML(displayText(n))}</span>`).join('<span class="a">→</span>')}</div>
+        <h3>${t.stores_label} (${it.shops.length})</h3>
+        <p class="list">${it.shops.map(s => escapeHTML(displayText(s))).join(', ')}</p></div>`;
+    }
+  }
+  const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHTML(lastSearch.query)}</title>
+<style>
+@page{size:A4;margin:12mm 14mm}
+body{font-family:'DejaVu Sans',Arial,sans-serif;color:#000;margin:0}
+h1{font-size:24px;margin:0 0 4px}.sub{font-size:14px;margin-bottom:14px}
+h2.bh{font-size:19px;margin:18px 0 8px;border-bottom:2px solid #000;padding-bottom:3px}
+.line{padding:10px 0;border-bottom:1px solid #000;break-inside:avoid}
+.path{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px}
+.n{padding:3px 9px;border:1.5px solid #000;border-radius:8px}.n.last{border-width:2.5px;font-weight:bold}
+h3{font-size:15px;margin:8px 0 4px}.list{font-size:16px;line-height:1.5;margin:0}
+</style></head><body>${body}<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { alert(t.popup_blocked); return; }
+  w.document.open();
+  w.document.write(doc);
+  w.document.close();
 }

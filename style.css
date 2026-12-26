@@ -150,3 +150,45 @@ body { margin: 0; }
   .input-group { flex-direction: column; }
   .search-btn { width: 100%; padding: 12px; }
 }
+
+/* ── Итог поиска, фильтр по блокам, PDF ───────────────────────────────── */
+.summary-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+}
+.summary-main { font-size: 1.05rem; color: var(--color-text); }
+.summary-note { margin-top: 6px; font-size: 0.85rem; color: var(--color-text-muted); }
+.summary-actions { margin-top: 10px; }
+.pdf-btn { cursor: pointer; }
+.block-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.block-chip {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.block-chip.active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+.block-head {
+  font-size: 1.1rem;
+  margin: 18px 0 10px;
+  color: var(--color-primary);
+}
+.block-count { font-size: 0.85rem; font-weight: 400; color: var(--color-text-muted); }
+.offline-banner {
+  background: var(--color-accent);
+  color: #1a1305;
+  text-align: center;
+  font-size: 0.85rem;
+  padding: 6px 10px;
+}
